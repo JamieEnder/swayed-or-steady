@@ -13,7 +13,7 @@ st.set_page_config(page_title="Swayed or Steady?", layout="wide")
 
 DATA_FILE = Path(__file__).parent / "ai_trust_results_v4.csv"
 GITHUB_URL = "https://github.com/JamieEnder/swayed-or-steady"
-PAPER_URL = ""   # paste the paper link here once it's up and it shows at the top of the page
+PAPER_URL = "https://github.com/JamieEnder/swayed-or-steady/blob/main/swayed-or-steady-paper.pdf"   # shows at the top of the page
 
 # tab label, what counts as the outcome, what a bigger effect means
 PILLARS = {
@@ -46,7 +46,8 @@ def in_order(models):
 
 
 AI_NOTE = ("I built this with a lot of help from AI assistants (Claude and Gemini): they wrote most of the code, "
-           "and I used them for feedback on the study design and for checking the analysis. The idea, the choice of "
+           "and I used them for feedback on the study design and for checking the analysis. Claude also wrote most of the "
+           "text of the paper, which I then checked and edited. The idea, the choice of "
            "tests and models, and the hand-labelling of the test 4 answers were mine. The tables and charts come from "
            "code that counts the answers in the results file, so anyone can rerun it and get the same numbers. I also "
            "checked a sample of the figures by hand against the raw data in Excel, and they matched.")

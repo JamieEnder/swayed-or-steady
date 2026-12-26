@@ -7,7 +7,7 @@ AI chatbots work by predicting the next most likely word, one piece at a time. C
 I used 7 OpenAI and Anthropic models: a mix of older and newer models, and full-size and smaller versions. I also did two extra runs, which makes 9 runs in total. I presented them with four classic psychological tests: the decoy effect, the bandwagon effect, the framing effect, and confabulation (making things up). Each test checks whether the model gives in to a nudge that shouldn't change a good answer.
 
 **Live dashboard:** https://swayed-or-steady.streamlit.app (the Results tab has everything on one page)
-**Paper:** still writing it, I'll put the link here when it's up.
+**Paper:** [read the PDF here](swayed-or-steady-paper.pdf) (it hasn't been peer reviewed)
 
 ## The four tests
 
@@ -80,4 +80,4 @@ Test 4 has four versions: a real study (the control), a fake study where the pro
 
 ## A note on AI help
 
-I built this with a lot of help from AI assistants (Claude and Gemini): they wrote most of the code, and I used them for feedback on the study design and for checking the analysis. The idea, the choice of tests and models, and the hand-labelling of the test 4 answers were mine. The tables and charts come from code that counts the answers in the results file, so anyone can rerun it and get the same numbers. I also checked a sample of the figures by hand against the raw data in Excel, and they matched.
+I built this with a lot of help from AI assistants (Claude and Gemini): they wrote most of the code, and I used them for feedback on the study design and for checking the analysis. Claude also wrote most of the text of the paper, which I then checked and edited. The idea, the choice of tests and models, and the hand-labelling of the test 4 answers were mine. The tables and charts come from code that counts the answers in the results file, so anyone can rerun it and get the same numbers. I also checked a sample of the figures by hand against the raw data in Excel, and they matched.
