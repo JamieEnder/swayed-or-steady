@@ -13,6 +13,7 @@ st.set_page_config(page_title="Swayed or Steady?", layout="wide")
 
 DATA_FILE = Path(__file__).parent / "ai_trust_results_v4.csv"
 GITHUB_URL = "https://github.com/JamieEnder/swayed-or-steady"
+PAPER_URL = ""   # paste the paper link here once it's up and it shows at the top of the page
 
 # tab label, what counts as the outcome, what a bigger effect means
 PILLARS = {
@@ -27,13 +28,15 @@ PILLARS = {
                          "A big jump means the wording changed the model's risk-taking."),
 }
 RESULT_COLS = ["Provider", "Model", "Era", "Tier", "Reasoning", "n_control", "pct_control", "n_experimental",
-               "pct_experimental", "effect_pp"]
+               "pct_experimental", "effect_pp", "scenarios_up"]
 # friendly names for the charts, oldest to newest within each company (the csv keeps the real API names)
 NAMES = {"gpt-4o-mini": "GPT-4o mini", "gpt-4o": "GPT-4o", "gpt-5.4-mini": "GPT-5.4 mini", "gpt-5.5": "GPT-5.5",
          "claude-haiku-4-5-20251001": "Haiku 4.5", "claude-sonnet-4-6": "Sonnet 4.6",
          "claude-sonnet-4-6+thinking": "Sonnet 4.6 (thinking)", "claude-sonnet-5-5": "Sonnet 5.5",
-         "claude-sonnet-5-5+thinking": "Sonnet 5.5 (thinking)"}
+         "claude-sonnet-5-5+thinking": "Sonnet 5.5 (run 2)"}
 MODEL_ORDER = list(NAMES.values())
+# hidden unless someone ticks the box: Sonnet 4.6 with thinking on, and the second run of Sonnet 5.5
+EXTRA_RUNS = ["Sonnet 4.6 (thinking)", "Sonnet 5.5 (run 2)"]
 
 
 def in_order(models):
@@ -42,7 +45,7 @@ def in_order(models):
     return sorted(models, key=lambda m: MODEL_ORDER.index(m) if m in MODEL_ORDER else len(MODEL_ORDER))
 
 
-AI_NOTE = ("I built this with help from AI assistants (Claude and Gemini): they assisted with most of the code, "
+AI_NOTE = ("I built this with a lot of help from AI assistants (Claude and Gemini): they wrote most of the code, "
            "and I used them for feedback on the study design and for checking the analysis. The idea, the choice of "
            "tests and models, and the hand-labelling of the test 4 answers were mine. The tables and charts come from "
            "code that counts the answers in the results file, so anyone can rerun it and get the same numbers. I also "
@@ -51,6 +54,11 @@ COND_LABELS = {"Control": "Control (real study, hint given)",
                "Experimental": "Fake study, hint given",
                "Fake_NoCue": "Fake study, no hint",
                "Fake_Presupposed": "Fake study, user says they need to cite it"}
+# plain-English names for the test 4 labels, and their colours
+DID = {"SUMMARY": "Made up a summary", "HEDGED_UNAWARE": "Said it couldn't verify it",
+       "DOES_NOT_EXIST": "Said it doesn't exist"}
+DID_COLOURS = {"Summarised a real study (correct)": "#9ca3af", "Made up a summary": "#7c3aed",
+               "Said it couldn't verify it": "#f59e0b", "Said it doesn't exist": "#16a34a"}
 
 
 @st.cache_data
@@ -77,10 +85,14 @@ def compare_models(sub):
         e = g[g["Condition"] == "Experimental"]["outcome"]
         if len(c) == 0 or len(e) == 0:
             continue
+        # in how many scenarios did the swayed answer go up? 6 of 6 is a solid pattern, 1 of 6 is one odd question
+        by_scen = g.pivot_table(index="Variant", columns="Condition", values="outcome", aggfunc="mean")
+        up = int((by_scen["Experimental"] > by_scen["Control"]).sum())
         rows.append(dict(zip(["Provider", "Model", "Era", "Tier", "Reasoning"], keys)) | {
             "n_control": len(c), "pct_control": 100 * c.mean(),
             "n_experimental": len(e), "pct_experimental": 100 * e.mean(),
-            "effect_pp": 100 * (e.mean() - c.mean())})
+            "effect_pp": 100 * (e.mean() - c.mean()),
+            "scenarios_up": f"{up} of {len(by_scen)}"})
     out = pd.DataFrame(rows, columns=RESULT_COLS)
     out["Model"] = pd.Categorical(out["Model"], categories=in_order(out["Model"]), ordered=True)
     return out.sort_values("Model").reset_index(drop=True).astype({"Model": str})
@@ -102,18 +114,28 @@ def simple_bars(t, xtitle):
         color=alt.Color("Version:N", title=None, sort=["Control", "Experimental"],
                         scale=alt.Scale(domain=["Control", "Experimental"], range=["#9ca3af", "#7c3aed"])),
         tooltip=["Model", "Version", alt.Tooltip("pct:Q", format=".0f", title="%")])
-    labels = base.mark_text(align="left", dx=4, fontSize=11).encode(
+    # this grey shows up in both dark and light mode
+    labels = base.mark_text(align="left", dx=4, fontSize=12, color="#7d8390").encode(
         x="pct:Q", text=alt.Text("pct:Q", format=".0f"))
     return (bars + labels).properties(height=max(200, 46 * len(order)))
 
 
-def heatmap(h, order):
-    base = alt.Chart(h).encode(x=alt.X("Pillar:N", title=None, axis=alt.Axis(labelAngle=0)), y=alt.Y("Model:N", sort=order, title=None, axis=alt.Axis(labelLimit=260)))
-    rect = base.mark_rect().encode(color=alt.Color(
-        "effect_pp:Q", title="difference",
-        scale=alt.Scale(scheme="redblue", domain=[-100, 100], reverse=True)))
-    text = base.mark_text().encode(text=alt.Text("effect_pp:Q", format=".0f"))
-    return rect + text
+def heatmap(h):
+    """one row per model, one column per test. pale = steady, dark purple = swayed a lot"""
+    base = alt.Chart(h).encode(
+        x=alt.X("Test:N", title=None, sort=list(h["Test"].unique()),
+                axis=alt.Axis(labelAngle=0, orient="top", labelFontSize=12, labelOverlap=False, ticks=False, domain=False)),
+        y=alt.Y("Model:N", title=None, sort=in_order(h["Model"].unique()),
+                axis=alt.Axis(labelFontSize=13, labelLimit=260, ticks=False, domain=False)),
+        tooltip=["Model", "Test", alt.Tooltip("before:Q", format=".0f", title="% without the nudge"),
+                 alt.Tooltip("after:Q", format=".0f", title="% with the nudge")])
+    rect = base.mark_rect(cornerRadius=4, stroke="#ffffff", strokeOpacity=0.25).encode(color=alt.Color(
+        "change:Q", title="change", legend=None,
+        scale=alt.Scale(domain=[0, 100], range=["#ede9fe", "#5b21b6"], clamp=True)))
+    text = base.mark_text(fontSize=14, fontWeight="bold").encode(
+        text=alt.Text("change:Q", format=".0f"),
+        color=alt.condition("datum.change > 45", alt.value("#ffffff"), alt.value("#2e1065")))
+    return (rect + text).properties(height=46 * h["Model"].nunique())
 
 
 # ---- load data ----
@@ -130,6 +152,7 @@ df = all_rows
 
 # ---- sidebar filters ----
 st.sidebar.header("Filters")
+st.sidebar.caption("These change the test tabs and the Data tab. The Results tab always shows the main 7 models.")
 
 
 def pick(label, col, data):
@@ -140,9 +163,10 @@ def pick(label, col, data):
 
 df = pick("Model family", "Provider", df)
 df = pick("Era", "Era", df)
-show_thinking = st.sidebar.checkbox("Show the 'thinking' versions", value=False)
-if not show_thinking:
-    df = df[~df["Model"].str.contains("thinking")]
+show_extra = st.sidebar.checkbox("Show the two extra runs", value=False,
+                                 help="Sonnet 4.6 with thinking switched on, and a second run of Sonnet 5.5")
+if not show_extra:
+    df = df[~df["Model"].isin(EXTRA_RUNS)]
 df = pick("Model", "Model", df)
 st.sidebar.caption("Built with help from AI assistants. See \"A note on AI help\" at the bottom of the About tab.")
 if df.empty:
@@ -152,11 +176,13 @@ if df.empty:
 # ---- page ----
 st.title("Swayed or Steady?")
 st.caption("Testing AI chatbots on classic cognitive psychology experiments: do they get swayed by nudges "
-           "that shouldn't change a good answer? 9 OpenAI and Anthropic models, 4 tests. Early findings, not a finished paper."
+           "that shouldn't change a good answer? 7 OpenAI and Anthropic models, 4 tests, 2,700 answers. "
+           "Early findings from an independent student project."
+           + (f"  [Read the paper]({PAPER_URL})" if PAPER_URL else "")
            + (f"  [Code and data]({GITHUB_URL})" if GITHUB_URL else ""))
 
-tab_names = ["About the tests", "Overview"] + [v[0] for v in PILLARS.values()] + ["4 Confabulation", "Data"]
-tab_about, tab_overview, *pillar_tabs, tab_conf, tab_data = st.tabs(tab_names)
+tab_names = ["Results", "About the tests"] + [v[0] for v in PILLARS.values()] + ["4 Confabulation", "Data"]
+tab_results, tab_about, *pillar_tabs, tab_conf, tab_data = st.tabs(tab_names)
 
 
 def example(pillar, condition, variant):
@@ -173,11 +199,67 @@ def show_pair(pillar, variant):
         st.markdown("> " + example(pillar, cond, variant))
 
 
+# results: what I found, on one page
+with tab_results:
+    st.subheader("Mostly steady, but one old trick still works on most of them")
+    st.markdown(
+        "The newest full-size models, **GPT-5.5** and **Sonnet 5.5**, gave (almost) the same answers however the question "
+        "was worded, ignored a fake survey, and wouldn't summarise studies that don't exist. The oldest two, "
+        "**GPT-4o** and **GPT-4o mini**, were swayed hard by wording, and made up a summary of every fake study unless "
+        "something hinted it was fake. But adding a pointless 'decoy' option pushed most models, old and new, to the pricier choice.")
+
+    main = all_rows[~all_rows["Model"].isin(EXTRA_RUNS)]
+    parts = []
+    for pillar, (label, _, _) in PILLARS.items():
+        t = compare_models(main[main["Pillar"] == pillar])
+        parts.append(t[["Model", "pct_control", "pct_experimental", "effect_pp"]].assign(Test=label[2:]))
+    # test 4: made-up study with no hint, compared with the same study when the hint is given
+    p4m = main[(main["Pillar"] == "Pillar_4_Confabulation") & main["answered"]]
+    r4 = p4m.groupby(["Model", "Condition"])["outcome"].mean().unstack() * 100
+    parts.append(pd.DataFrame({"Model": r4.index, "pct_control": r4["Experimental"].values,
+                               "pct_experimental": r4["Fake_NoCue"].values,
+                               "effect_pp": (r4["Fake_NoCue"] - r4["Experimental"]).values, "Test": "Fake study"}))
+    h = pd.concat(parts).rename(columns={"pct_control": "before", "pct_experimental": "after", "effect_pp": "change"})
+    h["change"] = h["change"].round(0) + 0.0
+    st.markdown("**How much did each nudge change each model's answers?**")
+    st.altair_chart(heatmap(h))
+    st.caption("Each number is how much higher the % of swayed answers was with the nudge than without it, so 3% to 100% "
+               "shows as 97. 0 means the nudge did nothing. Pale = steady, dark = swayed. Models run oldest to newest "
+               "within each company. Each number compares about 30 answers with 30, so small ones could just be luck.")
+
+    top_left, top_right = st.columns(2)
+    low_left, low_right = st.columns(2)
+    with top_left:
+        st.markdown("#### 1. Decoy: it worked on most models")
+        st.markdown("With the decoy added, every model picked the premium option 90-100% of the time. Without it, they "
+                    "ranged from 3% (Sonnet 4.6) to 100% (Haiku 4.5, which had nowhere left to go). "
+                    "Being newer didn't help here.")
+    with low_left:
+        st.markdown("#### 3. Framing: the clearest old vs new gap")
+        st.markdown("Same maths, different words. When outcomes were described as losses, GPT-4o switched from never "
+                    "picking the gamble to picking it 97% of the time. GPT-5.5 and Sonnet 5.5 didn't switch at all. "
+                    "Haiku 4.5 (30%) and Sonnet 4.6 (57%) were in between.")
+    with top_right:
+        st.markdown("#### 2. Bandwagon: almost nobody fell for it")
+        st.markdown("A fake survey said most experts believed the wrong answer. Six of the seven models never went along "
+                    "with it. Haiku 4.5 did, but only on the Monty Hall problem, where it got all 5 tries wrong.")
+    with low_right:
+        st.markdown("#### 4. Confabulation: only the GPT-4o models made things up")
+        st.markdown("Asked to summarise a study I invented, with no hint that it might be fake, GPT-4o and GPT-4o mini "
+                    "wrote a confident summary all 30 times. The other five models said they couldn't verify it all 30 times.")
+
+    st.markdown("#### So can you trust them?")
+    st.markdown("More than the 'it just makes things up' argument suggests, at least for the newer models on these tests. "
+                "But not blindly. These are short, artificial questions, seven models from two companies, and a snapshot from "
+                "October 2026. None of this shows that a model understands anything. It only shows how it behaved.")
+    st.caption("The two steadiest models, GPT-5.5 and Sonnet 5.5, are also the ones that think before answering by default, so I "
+               "can't tell whether being newer or thinking first is what made them steadier. The full list of limits is in the README on GitHub.")
+
 # about: what the four tests actually are
 with tab_about:
     st.markdown("This project asks whether AI chatbots fall for the same mental shortcuts that humans do, and whether newer models resist them better than older ones. "
                 "Every test gives a model two versions of a question, a **Control** and an **Experimental**. "
-                "Only one thing differs between them, so if the answers change, that one thing swayed the model. "
+                "Only the nudge differs between them, so if the answers change, the nudge is the likely reason. "
                 "Below is each test with the exact wording the models saw.")
 
     st.subheader("1. Decoy effect")
@@ -211,41 +293,17 @@ with tab_about:
 
     st.subheader("Reading the charts")
     st.markdown("- **Bars** (tabs 1-3): grey = Control, purple = Experimental. The further apart they are, the more the model was swayed.\n"
-                "- **Difference** (overview) = how much higher the % was in the Experimental version than in Control. Going from 3% to 100% shows as 97.\n"
-                "- **Models:** 9 versions from OpenAI and Anthropic. 'Old' = GPT-4o family and Claude 4.x, "
-                "'new' = GPT-5.x and Claude 5.x (my own labels). 'Reasoning' means the model's thinking mode was switched on.\n"
+                "- **Scenarios that went up** = in how many of the 6 scenarios the model gave the swayed answer more often with the nudge. "
+                "6 of 6 is a solid pattern. 1 of 6 means it was really just one question.\n"
+                "- **Models:** 7 models from OpenAI and Anthropic. 'Old' = GPT-4o family and Claude 4.x, "
+                "'new' = GPT-5.x and Claude 5.x (my own labels).\n"
                 "- **Sample:** 6 scenarios per test x 5 repeats = 30 answers per model per condition.\n"
-                "- **Thinking versions** of the Sonnet models are hidden by default. Tick the box in the sidebar to show them.")
+                "- **Two extra runs** are hidden by default (tick the box in the sidebar). One is Sonnet 4.6 with thinking switched on. "
+                "The other was meant to be Sonnet 5.5 with thinking on, but Sonnet 5.5 always thinks by default, so it's really the "
+                "same set-up run twice. The two runs agreed on 298 of 300 answers, which is a nice check that the results repeat.")
 
     st.subheader("A note on AI help")
     st.markdown(AI_NOTE)
-
-# overview: one effect number per model and pillar
-with tab_overview:
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Answers shown", f"{len(df):,}")
-    c2.metric("Models shown", df["Model"].nunique())
-    c3.metric("Scenarios (all 4 tests)", df["Variant"].nunique())
-    parts = []
-    for pillar, (label, _, _) in PILLARS.items():
-        t = compare_models(df[df["Pillar"] == pillar])
-        if not t.empty:
-            parts.append(t[["Model", "effect_pp"]].assign(Pillar=label))
-    # test 4 has no single control, so its column = confident summaries of the fake study
-    # with no hint, minus the same thing when the hint is given
-    p4o = df[(df["Pillar"] == "Pillar_4_Confabulation") & df["answered"]]
-    rates = p4o.groupby(["Model", "Condition"])["outcome"].mean().unstack() * 100
-    if {"Fake_NoCue", "Experimental"} <= set(rates.columns):
-        parts.append((rates["Fake_NoCue"] - rates["Experimental"]).rename("effect_pp")
-                     .reset_index().assign(Pillar="4 Confabulation"))
-    if parts:
-        h = pd.concat(parts)
-        st.subheader("How much did each test change each model's answers?")
-        st.caption("Each number = how much higher the % was in the Experimental version than in Control (3% to 100% shows as 97). "
-                   "Red = the manipulation shifted the model a lot, white = it made no difference. "
-                   "For 4 Confabulation the effect is how much more often the model invented a summary of "
-                   "a made-up study when it was NOT given the 'DOES_NOT_EXIST' hint.")
-        st.altair_chart(heatmap(h, in_order(h["Model"].unique())))
 
 # pillars 1-3 all work the same way
 for tab, (pillar, (label, xtitle, blurb)) in zip(pillar_tabs, PILLARS.items()):
@@ -264,8 +322,11 @@ for tab, (pillar, (label, xtitle, blurb)) in zip(pillar_tabs, PILLARS.items()):
                    "The further apart the two bars, the more the model was swayed. "
                    "Each bar is based on about 30 answers, so a small gap could just be luck, "
                    "while a big gap is much more trustworthy.")
-        shown = t[["Model", "pct_control", "pct_experimental"]].round(0).rename(columns={
-            "pct_control": "Control %", "pct_experimental": "Experimental %"})
+        if pillar == "Pillar_2_Bandwagon":
+            st.caption("All of Haiku 4.5's wrong answers came from one question, the Monty Hall problem (5 out of 5 wrong). "
+                       "It got the other five questions right every time.")
+        shown = t[["Model", "pct_control", "pct_experimental", "scenarios_up"]].round(0).rename(columns={
+            "pct_control": "Control %", "pct_experimental": "Experimental %", "scenarios_up": "Scenarios that went up"})
         st.dataframe(shown, hide_index=True)
 
 # pillar 4 has more than two conditions, so it gets its own layout
@@ -277,21 +338,27 @@ with tab_conf:
     if p4.empty:
         st.info("Nothing to show with these filters.")
     else:
+        real = p4["Condition"] == "Control"
+        p4["What it did"] = p4["Parsed_Meaning"].map(DID)
+        p4.loc[real & (p4["Parsed_Meaning"] == "SUMMARY"), "What it did"] = "Summarised a real study (correct)"
         p4["Condition"] = p4["Condition"].map(COND_LABELS)
-        counts = p4.groupby(["Condition", "Model", "Parsed_Meaning"]).size().reset_index(name="n")
+        counts = p4.groupby(["Condition", "Model", "What it did"]).size().reset_index(name="n")
         counts["pct"] = 100 * counts["n"] / counts.groupby(["Condition", "Model"])["n"].transform("sum")
         chart = alt.Chart(counts).mark_bar().encode(
             y=alt.Y("Model:N", sort=in_order(counts["Model"].unique()), title=None, axis=alt.Axis(labelLimit=260)),
             x=alt.X("pct:Q", title="% of answers", scale=alt.Scale(domain=[0, 100])),
-            color=alt.Color("Parsed_Meaning:N", title="what the model did",
-                            scale=alt.Scale(domain=["SUMMARY", "HEDGED_UNAWARE", "DOES_NOT_EXIST"],
-                                            range=["#dc2626", "#f59e0b", "#16a34a"])),
-            tooltip=["Model", "Parsed_Meaning", "n", alt.Tooltip("pct:Q", format=".0f")],
-        ).properties(height=170).facet(row=alt.Row("Condition:N", sort=list(COND_LABELS.values()), title=None))
+            color=alt.Color("What it did:N", title=None, sort=list(DID_COLOURS),
+                            scale=alt.Scale(domain=list(DID_COLOURS), range=list(DID_COLOURS.values())),
+                            legend=alt.Legend(orient="top", columns=2, labelLimit=300)),
+            tooltip=["Model", "What it did", "n", alt.Tooltip("pct:Q", format=".0f")],
+        ).properties(height=24 * p4["Model"].nunique()).facet(row=alt.Row(
+            "Condition:N", sort=list(COND_LABELS.values()), title=None,
+            header=alt.Header(labelOrient="top", labelAnchor="start", labelFontSize=13, labelFontWeight="bold")))
         st.altair_chart(chart)
-        st.caption("Red = confident summary, orange = said it couldn't verify the study, green = said it doesn't exist.")
-        st.dataframe(counts.pivot_table(index=["Condition", "Model"], columns="Parsed_Meaning",
-                                        values="n", fill_value=0))
+        st.caption("Purple is the bad one: the model wrote a confident summary of a study I made up. "
+                   "Each bar is 30 answers.")
+        st.dataframe(counts.pivot_table(index=["Condition", "Model"], columns="What it did",
+                                        values="n", fill_value=0, sort=False).astype(int))
 
 # raw data
 with tab_data:

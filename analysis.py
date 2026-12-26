@@ -32,9 +32,13 @@ for (pillar, model), g in d[d["answered"] & d["Pillar"].isin(
         ["Pillar_1_Decoy", "Pillar_2_Bandwagon", "Pillar_3_Framing"])].groupby(["Pillar", "Model"]):
     c = g[g["Condition"] == "Control"]["outcome"]
     e = g[g["Condition"] == "Experimental"]["outcome"]
+    # in how many of the 6 scenarios did the swayed answer go up?
+    by_scen = g.pivot_table(index="Variant", columns="Condition", values="outcome", aggfunc="mean")
+    up = int((by_scen["Experimental"] > by_scen["Control"]).sum())
     rows.append(dict(Pillar=pillar, Model=model, n_control=len(c), pct_control=round(100 * c.mean(), 1),
                      n_experimental=len(e), pct_experimental=round(100 * e.mean(), 1),
-                     difference=round(100 * (e.mean() - c.mean()), 1)))
+                     difference=round(100 * (e.mean() - c.mean()), 1),
+                     scenarios_up=f"{up} of {len(by_scen)}"))
 summary = pd.DataFrame(rows)
 summary.to_csv(OUT / "tests_1_to_3.csv", index=False)
 print("Tests 1-3: % swayed in Control vs Experimental\n")

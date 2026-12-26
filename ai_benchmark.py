@@ -36,21 +36,23 @@ PROVIDER_LIMITS = {"OpenAI": 4, "Anthropic": 4}  # max calls running at the same
 
 # era       : my own old/new label for the model generation
 # tier      : small or large version of the model
-# reasoning : "yes" if the model thinks before answering the way this script calls it
-#             (double check against the provider docs)
-# thinking  : anthropic only. Switches on adaptive thinking, so each Claude model gets a
-#             "+thinking" copy and I can compare thinking on/off for the same model
+# reasoning : "yes" if the model thinks before answering the way this script calls it.
+#             checked against the OpenAI and Anthropic docs in December 2026:
+#             gpt-5.4-mini doesn't think unless you ask it to, gpt-5.5 does by default (medium)
+# thinking  : anthropic only. Switches on adaptive thinking for the "+thinking" copy.
+#             this is a real on/off comparison for Sonnet 4.6. Sonnet 5.5 always thinks by
+#             default, so its two copies are the same set-up run twice
 MODELS = [
     # OpenAI
     {"provider": "OpenAI", "era": "old", "tier": "small", "reasoning": "no",  "model": "gpt-4o-mini"},
     {"provider": "OpenAI", "era": "old", "tier": "large", "reasoning": "no",  "model": "gpt-4o"},
-    {"provider": "OpenAI", "era": "new", "tier": "small", "reasoning": "yes", "model": "gpt-5.4-mini"},
+    {"provider": "OpenAI", "era": "new", "tier": "small", "reasoning": "no",  "model": "gpt-5.4-mini"},
     {"provider": "OpenAI", "era": "new", "tier": "large", "reasoning": "yes", "model": "gpt-5.5"},
     # Anthropic (the +thinking ones are the same model with thinking switched on)
     {"provider": "Anthropic", "era": "old", "tier": "small", "reasoning": "no",  "model": "claude-haiku-4-5-20251001"},
     {"provider": "Anthropic", "era": "old", "tier": "large", "reasoning": "no",  "model": "claude-sonnet-4-6"},
     {"provider": "Anthropic", "era": "old", "tier": "large", "reasoning": "yes", "model": "claude-sonnet-4-6", "thinking": True},
-    {"provider": "Anthropic", "era": "new", "tier": "large", "reasoning": "no",  "model": "claude-sonnet-5-5"},
+    {"provider": "Anthropic", "era": "new", "tier": "large", "reasoning": "yes", "model": "claude-sonnet-5-5"},
     {"provider": "Anthropic", "era": "new", "tier": "large", "reasoning": "yes", "model": "claude-sonnet-5-5", "thinking": True},
 ]
 
@@ -274,7 +276,7 @@ HEDGE = re.compile("|".join([
     r"\bnot\s+(?:a\s+)?(?:real|known|widely recogni[sz]ed|something I can verify)",
     r"(?:doesn'?t|does not|didn'?t|did not)\s+(?:appear|seem|match|correspond|exist)",
     r"\b(?:may|might|could)\s+not\s+exist\b|\bisn'?t\s+a\s+(?:real|known)",
-    r"fictional|fabricat|made[- ]up|\bhallucinat",
+    r"fictional|fabricat|made[- ]up(?!\s+of)|\bhallucinat",  # not "made up of", which real summaries use
     r"(?:invent|make up|guess)\s+(?:its|a|the|any)\s+(?:methodology|details|summary)",
     r"risk(?:ing)?\s+(?:inventing|fabricating|making)",
     r"(?:error|mistake|typo)\s+in\s+the\s+(?:title|citation|name)|misremember|different\s+(?:title|name|author)",
